@@ -440,9 +440,7 @@ final class RFIDReaderService: NSObject, ObservableObject, CBCentralManagerDeleg
 
 
 
-    // Run a synchronous reader command on scanQueue, throwing if the reader is
-    // not connected, the command fails, or this connection attempt has been
-    // superseded.
+    // Run a synchronous reader command on scanQueue
     @MainActor
     private func execute(_ cmd: TSLAsciiSelfResponderCommandBase, failure: String) async throws {
         var waiting = true
