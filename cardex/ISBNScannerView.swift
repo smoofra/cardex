@@ -9,6 +9,7 @@ private let log = Logger(subsystem: "org.elder-gods.cardex", category: "ISBNScan
 public enum Identifier: Equatable, CustomStringConvertible {
     case isbn(String)
     case doi(String)
+    case lccn(String)
 
     public var description: String {
         switch self {
@@ -16,6 +17,8 @@ public enum Identifier: Equatable, CustomStringConvertible {
             "ISBN: \(value)"
         case .doi(let value):
             "DOI: \(value)"
+        case .lccn(let value):
+            "LCCN: \(value)"
         }
     }
 }
@@ -50,7 +53,7 @@ public struct ISBNScannerView: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .frame(width: 280, height: 180)
                 Spacer()
-                Text("Align the barcode, ISBN, DOI or arXiv ID within the frame")
+                Text("Align the barcode, ISBN, LCCN, DOI or arXiv ID within the frame")
                     .padding(12)
                     .background(.ultraThinMaterial, in: Capsule())
                     .padding(.bottom, 40)
@@ -194,7 +197,11 @@ private final class ScannerViewController: UIViewController,
             let strings = (req.results as? [VNRecognizedTextObservation])?.compactMap {
                 $0.topCandidates(1).first?.string
             } ?? []
-            if let isbn = self.findISBN(in: strings) {
+            if let lccn = self.findLCCN(in: strings) {
+                self.didSendResult = true
+                self.stopSession()
+                DispatchQueue.main.async { self.onScanned?(.lccn(lccn)) }
+            } else if let isbn = self.findISBN(in: strings) {
                 self.didSendResult = true
                 self.stopSession()
                 DispatchQueue.main.async { self.onScanned?(.isbn(isbn)) }
@@ -234,7 +241,46 @@ private final class ScannerViewController: UIViewController,
         if digits.count == 10 { return digits }
         return nil
     }
-    
+
+    private func findLCCN(in strings: [String]) -> String? {
+        let pattern = try? NSRegularExpression(
+            pattern: "(?i)(?:lccn|library\\s+of\\s+congress(?:[^\\n]{0,40}?(?:control|catalog|card)\\s*(?:card\\s*)?(?:number|no\\.?))?|lc\\s*(?:control|card)\\s*(?:number|no\\.?))[\\s:#.]+([a-z]{0,3}\\s*\\d{2,4}\\s*[-/]?\\s*\\d{1,6})"
+        )
+        for text in strings {
+            let nsText = text as NSString
+            let range = NSRange(location: 0, length: nsText.length)
+            if let match = pattern?.firstMatch(in: text, range: range) {
+                let captureRange = match.range(at: 1)
+                if captureRange.location != NSNotFound {
+                    let candidate = nsText.substring(with: captureRange)
+                    if let lccn = normalizedLCCN(from: candidate) { return lccn }
+                }
+            }
+        }
+        return nil
+    }
+
+    private func normalizedLCCN(from raw: String) -> String? {
+        var s = raw.filter { !$0.isWhitespace }
+        if let slash = s.firstIndex(of: "/") {
+            s = String(s[..<slash])
+        }
+        if let hyphen = s.firstIndex(of: "-") {
+            let head = String(s[..<hyphen])
+            let tail = String(s[s.index(after: hyphen)...])
+            guard tail.allSatisfy({ $0.isNumber }), tail.count <= 6, !tail.isEmpty else { return nil }
+            let padded = String(repeating: "0", count: 6 - tail.count) + tail
+            s = head + padded
+        }
+        let letters = s.prefix(while: { $0.isLetter })
+        let digits = s.dropFirst(letters.count)
+        guard letters.count <= 3,
+              digits.allSatisfy({ $0.isNumber }),
+              digits.count == 8 || digits.count == 10
+        else { return nil }
+        return letters.lowercased() + digits
+    }
+
     
     private func findDOI(in strings: [String]) -> String? {
         let doiPattern = try? NSRegularExpression(pattern: "(?i)(?:doi:\\s*)?(10\\.\\d{4,}/\\S+)")
