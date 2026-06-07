@@ -10,6 +10,7 @@ public enum Identifier: Equatable, CustomStringConvertible {
     case isbn(String)
     case doi(String)
     case lccn(String)
+    case issn(String)
 
     public var description: String {
         switch self {
@@ -19,6 +20,8 @@ public enum Identifier: Equatable, CustomStringConvertible {
             "DOI: \(value)"
         case .lccn(let value):
             "LCCN: \(value)"
+        case .issn(let value):
+            "ISSN: \(value)"
         }
     }
 }
@@ -53,7 +56,7 @@ public struct ISBNScannerView: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .frame(width: 280, height: 180)
                 Spacer()
-                Text("Align the barcode, ISBN, LCCN, DOI or arXiv ID within the frame")
+                Text("Align the barcode, ISBN, ISSN, LCCN, DOI or arXiv ID within the frame")
                     .padding(12)
                     .background(.ultraThinMaterial, in: Capsule())
                     .padding(.bottom, 40)
@@ -171,12 +174,19 @@ private final class ScannerViewController: UIViewController,
         guard !didSendResult else { return }
         for obj in metadataObjects {
             guard let code = obj as? AVMetadataMachineReadableCodeObject,
-                  let value = code.stringValue,
-                  let isbn = normalizedISBN(from: value) else { continue }
-            didSendResult = true
-            stopSession()
-            onScanned?(.isbn(isbn))
-            return
+                  let value = code.stringValue else { continue }
+            if let issn = issnFromEAN13(value) {
+                didSendResult = true
+                stopSession()
+                onScanned?(.issn(issn))
+                return
+            }
+            if let isbn = normalizedISBN(from: value) {
+                didSendResult = true
+                stopSession()
+                onScanned?(.isbn(isbn))
+                return
+            }
         }
     }
 
@@ -201,6 +211,10 @@ private final class ScannerViewController: UIViewController,
                 self.didSendResult = true
                 self.stopSession()
                 DispatchQueue.main.async { self.onScanned?(.lccn(lccn)) }
+            } else if let issn = self.findISSN(in: strings) {
+                self.didSendResult = true
+                self.stopSession()
+                DispatchQueue.main.async { self.onScanned?(.issn(issn)) }
             } else if let isbn = self.findISBN(in: strings) {
                 self.didSendResult = true
                 self.stopSession()
@@ -258,6 +272,59 @@ private final class ScannerViewController: UIViewController,
             }
         }
         return nil
+    }
+
+    private func findISSN(in strings: [String]) -> String? {
+        let pattern = try? NSRegularExpression(
+            pattern: "(?i)issn[\\s:#-]*(\\d{4}\\s*-?\\s*\\d{3}[\\dXx])"
+        )
+        for text in strings {
+            let nsText = text as NSString
+            let range = NSRange(location: 0, length: nsText.length)
+            if let match = pattern?.firstMatch(in: text, range: range) {
+                let captureRange = match.range(at: 1)
+                if captureRange.location != NSNotFound {
+                    let candidate = nsText.substring(with: captureRange)
+                    if let issn = normalizedISSN(from: candidate) { return issn }
+                }
+            }
+        }
+        return nil
+    }
+
+    private func normalizedISSN(from raw: String) -> String? {
+        let cleaned = raw.uppercased().filter { $0.isNumber || $0 == "X" }
+        guard cleaned.count == 8 else { return nil }
+        let digits = Array(cleaned)
+        var sum = 0
+        for i in 0..<7 {
+            guard let d = digits[i].wholeNumberValue else { return nil }
+            sum += d * (8 - i)
+        }
+        let checkChar = digits[7]
+        let checkValue: Int
+        if checkChar == "X" { checkValue = 10 }
+        else if let d = checkChar.wholeNumberValue { checkValue = d }
+        else { return nil }
+        let expected = (11 - (sum % 11)) % 11
+        guard expected == checkValue else { return nil }
+        return "\(cleaned.prefix(4))-\(cleaned.suffix(4))"
+    }
+
+    private func issnFromEAN13(_ raw: String) -> String? {
+        let digits = raw.filter { $0.isNumber }
+        guard digits.count == 13, digits.hasPrefix("977") else { return nil }
+        // 977 PPPPPPP CC C → ISSN base is the 7 digits after 977; recompute ISSN check digit.
+        let base = String(digits.dropFirst(3).prefix(7))
+        let chars = Array(base)
+        var sum = 0
+        for i in 0..<7 {
+            guard let d = chars[i].wholeNumberValue else { return nil }
+            sum += d * (8 - i)
+        }
+        let check = (11 - (sum % 11)) % 11
+        let checkChar = check == 10 ? "X" : "\(check)"
+        return "\(base.prefix(4))-\(base.suffix(3))\(checkChar)"
     }
 
     private func normalizedLCCN(from raw: String) -> String? {

@@ -22,7 +22,7 @@ struct ContentView: View {
                 Image(systemName: "book")
                     .imageScale(.large)
                     .foregroundStyle(.tint)
-                Text("Scan an ISBN, LCCN or DOI")
+                Text("Scan an ISBN, ISSN, LCCN or DOI")
                     .font(.title2)
 
                 if scannedID != nil || scannedEPC != nil {
@@ -52,7 +52,7 @@ struct ContentView: View {
                 Button {
                     showingScanner = true
                 } label: {
-                    Label("Scan ISBN, LCCN or DOI", systemImage: "barcode.viewfinder")
+                    Label("Scan ISBN, ISSN, LCCN or DOI", systemImage: "barcode.viewfinder")
                         .font(.headline)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 12)
@@ -116,6 +116,11 @@ struct ContentView: View {
                                 title = await lookupLCCNTitle(lccn: lccn)
                                 isFetchingTitle = false
                             }
+                        case .issn(let issn):
+                            Task {
+                                title = await lookupISSNTitle(issn: issn)
+                                isFetchingTitle = false
+                            }
                         }
                     }
                 }
@@ -140,6 +145,18 @@ struct ContentView: View {
             let docs: [Doc]
         }
         return (try? JSONDecoder().decode(Response.self, from: data))?.docs.first?.title
+    }
+
+    private func lookupISSNTitle(issn: String) async -> String? {
+        guard let encoded = issn.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "https://api.crossref.org/journals/\(encoded)")
+        else { return nil }
+        guard let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        struct Response: Decodable {
+            struct Message: Decodable { let title: String? }
+            let message: Message
+        }
+        return (try? JSONDecoder().decode(Response.self, from: data))?.message.title
     }
 
     private func lookupDOITitle(doi: String) async -> String? {
@@ -200,6 +217,7 @@ struct ContentView: View {
         var isbn: String = ""
         var doi: String = ""
         var lccn: String = ""
+        var issn: String = ""
         switch identifier {
         case .isbn(let x):
             isbn = x
@@ -207,6 +225,8 @@ struct ContentView: View {
             doi = x
         case .lccn(let x):
             lccn = x
+        case .issn(let x):
+            issn = x
         }
         let fileName = "cardex.csv"
 
@@ -218,7 +238,7 @@ struct ContentView: View {
         }
 
         let fileURL = dir.appendingPathComponent(fileName)
-        let line = "\(csvField(isbn)),\(csvField(doi)),\(csvField(lccn)),\(csvField(epc)),\(csvField(title))\r\n"
+        let line = "\(csvField(isbn)),\(csvField(doi)),\(csvField(lccn)),\(csvField(issn)),\(csvField(epc)),\(csvField(title))\r\n"
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: fileURL.path) {
@@ -227,7 +247,7 @@ struct ContentView: View {
                 handle.write(Data(line.utf8))
                 try handle.close()
             } else {
-                let header = "isbn,doi,lccn,epc,title\r\n"
+                let header = "isbn,doi,lccn,issn,epc,title\r\n"
                 try (header + line).write(to: fileURL, atomically: true, encoding: .utf8)
             }
             scannedID = nil
