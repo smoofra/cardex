@@ -189,7 +189,8 @@ struct ContentView: View {
     }
 
     private func csvField(_ s: String) -> String {
-        if s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r") {
+        let specials: Set<Unicode.Scalar> = [",", "\"", "\n", "\r"]
+        if s.unicodeScalars.contains(where: { specials.contains($0) }) {
             return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
         return s
