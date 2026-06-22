@@ -236,9 +236,15 @@ private final class ScannerViewController: UIViewController,
     }
 
     private func normalizedISBN(from raw: String) -> String? {
-        let digits = raw.filter { $0.isNumber }
-        if digits.count == 13, digits.hasPrefix("978") || digits.hasPrefix("979") { return digits }
-        if digits.count == 10 { return digits }
+        let cleaned = raw.filter { $0.isNumber || $0 == "X" || $0 == "x" }
+        let normalized = cleaned.uppercased()
+        if normalized.count == 13, normalized.allSatisfy({ $0.isNumber }),
+           normalized.hasPrefix("978") || normalized.hasPrefix("979") { return normalized }
+        if normalized.count == 10 {
+            let head = normalized.dropLast()
+            let last = normalized.last!
+            if head.allSatisfy({ $0.isNumber }), last.isNumber || last == "X" { return normalized }
+        }
         return nil
     }
 
