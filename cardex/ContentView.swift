@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var scannedID: Identifier? = nil
     @State private var scannedEPC: String? = nil
     @State private var saveError: String? = nil
+    @State private var showingDOIEditor = false
+    @State private var doiEditText = ""
 
     var body: some View {
         NavigationStack {
@@ -28,7 +30,18 @@ struct ContentView: View {
                 if scannedID != nil || scannedEPC != nil {
                     VStack(alignment: .leading, spacing: 6) {
                         if let scannedID {
-                            Text(scannedID.description)
+                            HStack {
+                                Text(scannedID.description)
+                                if case .doi(let value) = scannedID {
+                                    Button {
+                                        doiEditText = value
+                                        showingDOIEditor = true
+                                    } label: {
+                                        Image(systemName: "pencil")
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            }
                             if isFetchingTitle {
                                 ProgressView()
                                     .scaleEffect(0.7)
@@ -94,6 +107,23 @@ struct ContentView: View {
             }
             .padding()
             .navigationTitle("cardex")
+            .alert("Edit DOI", isPresented: $showingDOIEditor) {
+                TextField("DOI", text: $doiEditText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Cancel", role: .cancel) {}
+                Button("Save") {
+                    let trimmed = doiEditText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return }
+                    scannedID = .doi(trimmed)
+                    title = nil
+                    isFetchingTitle = true
+                    Task {
+                        title = await lookupDOITitle(doi: trimmed)
+                        isFetchingTitle = false
+                    }
+                }
+            }
             .sheet(isPresented: $showingScanner) {
                 NavigationStack {
                     ISBNScannerView { identifier in
